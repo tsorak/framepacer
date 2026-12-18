@@ -64,8 +64,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: framepacer-${{ steps.version.outputs.version }}
-          path: dist/*
+          name: framepacer-linux-x86_64-${{ steps.version.outputs.version }}
+          path: dist/*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: framepacer-windows-x86_64-${{ steps.version.outputs.version }}
+          path: dist/*-windows-x86_64.zip
           if-no-files-found: error
 
   release:
@@ -77,8 +83,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: framepacer-${{ needs.package.outputs.version }}
+          pattern: framepacer-*-${{ needs.package.outputs.version }}
           path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS
 
       - name: Create GitHub release
         env:
