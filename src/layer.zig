@@ -4,9 +4,9 @@
 const std = @import("std");
 const vk = @import("vk.zig");
 const config = @import("config.zig");
-const pacer_mod = @import("pacer.zig");
-const Pacer = pacer_mod.Pacer;
-const linux = std.os.linux;
+const pacer = @import("pacer.zig");
+const log = @import("log.zig").print;
+const Pacer = pacer.Pacer;
 
 comptime {
     _ = @import("pacer.zig");
@@ -23,20 +23,13 @@ const InstanceEntry = struct {
     destroy: ?vk.DestroyInstance = null,
 };
 
-const Stats = struct {
-    window_start: u64 = 0,
-    last_present: u64 = 0,
-    frames: u64 = 0,
-    worst_ns: u64 = 0,
-};
-
 const DeviceEntry = struct {
     key: usize = 0,
     gdpa: vk.GetDeviceProcAddr = undefined,
     destroy: ?vk.DestroyDevice = null,
     present: ?vk.QueuePresentKHR = null,
     pacer: Pacer = undefined,
-    stats: Stats = .{},
+    stats: pacer.FrameStats = .{},
 };
 
 var instances: [max_objects]InstanceEntry = @splat(.{});
@@ -59,15 +52,6 @@ fn findInstance(key: usize) ?*InstanceEntry {
 fn findDevice(key: usize) ?*DeviceEntry {
     for (&devices) |*e| if (e.key == key) return e;
     return null;
-}
-
-// ---------------------------------------------------------------- logging
-
-fn log(comptime fmt: []const u8, args: anytype) void {
-    var buf: [512]u8 = undefined;
-    const prefix = std.fmt.bufPrint(&buf, "[framepacer pid {d}] ", .{linux.getpid()}) catch return;
-    const msg = std.fmt.bufPrint(buf[prefix.len..], fmt ++ "\n", args) catch return;
-    _ = linux.write(2, &buf, prefix.len + msg.len);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -213,8 +197,6 @@ fn ownFunction(pName: [*:0]const u8) vk.VoidFunction {
 
 // ---------------------------------------------------------------- present
 
-const stats_period_ns = 5 * pacer_mod.ns_per_s;
-
 fn queuePresent(queue: vk.Handle, pPresentInfo: *const anyopaque) callconv(.c) vk.Result {
     // A queue shares its device's dispatch key. Entries live in a static array,
     // so the pointer stays valid; only the presenting thread touches pacer/stats.
@@ -225,27 +207,8 @@ fn queuePresent(queue: vk.Handle, pPresentInfo: *const anyopaque) callconv(.c) v
     const present = entry.present orelse return vk.ERROR_INITIALIZATION_FAILED;
 
     entry.pacer.wait();
-    if (cfg.log) recordFrame(&entry.stats);
+    if (cfg.log) entry.stats.record();
     return present(queue, pPresentInfo);
-}
-
-fn recordFrame(s: *Stats) void {
-    const now = pacer_mod.monotonicNs();
-    if (s.last_present != 0) s.worst_ns = @max(s.worst_ns, now - s.last_present);
-    s.last_present = now;
-    if (s.window_start == 0) {
-        s.window_start = now;
-        return;
-    }
-    s.frames += 1;
-    const elapsed = now - s.window_start;
-    if (elapsed < stats_period_ns) return;
-    const secs = @as(f64, @floatFromInt(elapsed)) / 1e9;
-    log("{d:.2} fps avg, worst frame {d:.2} ms", .{
-        @as(f64, @floatFromInt(s.frames)) / secs,
-        @as(f64, @floatFromInt(s.worst_ns)) / 1e6,
-    });
-    s.* = .{ .window_start = now, .last_present = now };
 }
 
 // ---------------------------------------------------------------- loader entry point

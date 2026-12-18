@@ -1,9 +1,11 @@
 //! Frame-pacing logic, independent of Vulkan so it can be unit tested.
 
 const std = @import("std");
-const linux = std.os.linux;
+const clock = @import("clock.zig");
+const log = @import("log.zig");
 
-pub const ns_per_s: u64 = 1_000_000_000;
+pub const ns_per_s = clock.ns_per_s;
+pub const monotonicNs = clock.monotonicNs;
 
 pub const Pacer = struct {
     interval_ns: u64,
@@ -39,29 +41,39 @@ pub const Pacer = struct {
     pub fn wait(self: *Pacer) void {
         if (!self.enabled()) return;
         const deadline = self.nextDeadline(monotonicNs()) orelse return;
-        if (deadline > self.spin_ns) sleepUntil(deadline - self.spin_ns);
+        if (deadline > self.spin_ns) clock.sleepUntil(deadline - self.spin_ns);
         while (monotonicNs() < deadline) std.atomic.spinLoopHint();
     }
 };
 
-pub fn monotonicNs() u64 {
-    var ts: linux.timespec = undefined;
-    _ = linux.clock_gettime(.MONOTONIC, &ts);
-    return @as(u64, @intCast(ts.sec)) * ns_per_s + @as(u64, @intCast(ts.nsec));
-}
+/// Average rate and worst frame interval, logged every few seconds.
+pub const FrameStats = struct {
+    window_start: u64 = 0,
+    last_present: u64 = 0,
+    frames: u64 = 0,
+    worst_ns: u64 = 0,
 
-fn sleepUntil(t: u64) void {
-    const ts: linux.timespec = .{
-        .sec = @intCast(t / ns_per_s),
-        .nsec = @intCast(t % ns_per_s),
-    };
-    // Absolute sleep, so an EINTR retry needs no recomputation.
-    while (true) {
-        const rc = linux.clock_nanosleep(.MONOTONIC, .{ .ABSTIME = true }, &ts, null);
-        if (rc == 0) return;
-        if (linux.errno(rc) != .INTR) return;
+    const period_ns = 5 * ns_per_s;
+
+    pub fn record(s: *FrameStats) void {
+        const now = monotonicNs();
+        if (s.last_present != 0) s.worst_ns = @max(s.worst_ns, now - s.last_present);
+        s.last_present = now;
+        if (s.window_start == 0) {
+            s.window_start = now;
+            return;
+        }
+        s.frames += 1;
+        const elapsed = now - s.window_start;
+        if (elapsed < period_ns) return;
+        const secs = @as(f64, @floatFromInt(elapsed)) / 1e9;
+        log.print("{d:.2} fps avg, worst frame {d:.2} ms", .{
+            @as(f64, @floatFromInt(s.frames)) / secs,
+            @as(f64, @floatFromInt(s.worst_ns)) / 1e6,
+        });
+        s.* = .{ .window_start = now, .last_present = now };
     }
-}
+};
 
 test "first frame is not delayed and starts the schedule" {
     var p = Pacer.init(100, 0); // 10 ms
