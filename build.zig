@@ -2,7 +2,7 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseFast });
+    const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .fast });
 
     switch (target.result.os.tag) {
         .linux => buildLinuxLayer(b, target, optimize),
@@ -33,6 +33,7 @@ fn buildLinuxLayer(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
             .root_source_file = b.path("src/layer.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = optimize != .debug,
             // No libc: the layer is loaded into games running inside Steam's
             // runtime container, whose glibc may be older than the host's.
             .link_libc = false,
@@ -60,6 +61,7 @@ fn buildWindowsProxy(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .root_source_file = b.path("src/dxgi_proxy.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = optimize != .debug,
             .link_libc = false,
         }),
     });

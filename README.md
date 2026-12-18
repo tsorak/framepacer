@@ -47,6 +47,24 @@ Caveats: games with kernel anti-cheat may refuse to start or flag a foreign
 `zig build dxgitest -Drelease -Dtarget=x86_64-windows-gnu` builds a small D3D11
 program that presents uncapped and prints the frame rate, for checking the proxy.
 
+## Prebuilt packages
+
+GitHub releases carry `framepacer-<version>-linux-x86_64.tar.gz` and
+`framepacer-<version>-windows-x86_64.zip`. Install the Linux package into `~/.local`:
+
+    tar -xzf framepacer-*-linux-x86_64.tar.gz -C ~/.local --strip-components=1 --wildcards '*/lib/*' '*/share/*'
+
+For Windows, unzip and copy `dxgi.dll` and `framepacer.ini` next to the game's .exe.
+
+## CI and releases
+
+`.github/workflows/build.yml` runs the tests on Linux and Windows for every push
+and pull request, then builds both packages with `scripts/package.sh` and uploads
+them as workflow artifacts. Pushing a `vX.Y.Z` tag that matches `.version` in
+`build.zig.zon` also publishes them as a GitHub release; tags with a suffix
+(`v1.2.0-rc.1`) become pre-releases. In Claude Code, `/release [patch|minor|major|X.Y.Z]`
+walks through bumping, tagging and pushing.
+
 ## Settings
 
 | Environment variable | ini key | Meaning |
